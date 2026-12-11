@@ -1,0 +1,50 @@
+name: Build unsigned WebDriverAgent IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Clone WebDriverAgent
+        run: git clone --depth 1 https://github.com/appium/WebDriverAgent.git wda
+
+      - name: Build for testing without signing
+        working-directory: wda
+        run: |
+          xcodebuild build-for-testing \
+            -project WebDriverAgent.xcodeproj \
+            -scheme WebDriverAgentRunner \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM=""
+
+      - name: Package unsigned IPA
+        run: |
+          set -e
+          APP=$(find wda/build/Build/Products -maxdepth 2 -name "WebDriverAgentRunner-Runner.app" -print -quit)
+          echo "found: $APP"
+          if [ -z "$APP" ]; then
+            find wda/build/Build/Products -maxdepth 3 -name "*.app" || true
+            exit 1
+          fi
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out
+          zip -qry WebDriverAgentRunner-unsigned.ipa Payload
+          ls -lh WebDriverAgentRunner-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: WebDriverAgentRunner-unsigned
+          path: out/WebDriverAgentRunner-unsigned.ipa
+          if-no-files-found: error
